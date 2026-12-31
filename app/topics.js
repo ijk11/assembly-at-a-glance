@@ -39,8 +39,8 @@ const KEY = 'interests';
 export function readInterests() {
   try {
     const v = JSON.parse(localStorage.getItem(KEY)) || {};
-    return { topics: (v.topics || []).filter(id => topicById.has(id)), words: (v.words || []).filter(w => typeof w === 'string' && w), only: v.only === true };
-  } catch { return { topics: [], words: [], only: false }; }
+    return { topics: (v.topics || []).filter(id => topicById.has(id)), words: (v.words || []).filter(w => typeof w === 'string' && w), cmts: (v.cmts || []).filter(c => typeof c === 'string' && c), only: v.only === true };
+  } catch { return { topics: [], words: [], cmts: [], only: false }; }
 }
 export function saveInterests(v) {
   try { localStorage.setItem(KEY, JSON.stringify(v)); return true; } catch { return false; }
