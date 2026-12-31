@@ -1,6 +1,6 @@
 // 앱 화면 파일과 한 번 본 데이터를 저장해 오프라인에서도 열리게 한다.
-const CACHE = 'assembly-v1';
-const SHELL = ['./', 'app.js', 'status.js', 'style.css', 'manifest.webmanifest', 'icons/icon-192.png',
+const CACHE = 'assembly-v2';
+const SHELL = ['./', 'app.js', 'status.js', 'topics.js', 'summary.js', 'learn.js', 'style.css', 'manifest.webmanifest', 'icons/icon-192.png',
   'data/meta.json', 'data/org.json', 'data/members.json', 'data/committees.json'];
 
 self.addEventListener('install', e => {

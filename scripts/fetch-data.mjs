@@ -2,6 +2,8 @@
 //   인증키 있음: 전체 데이터   /   인증키 없음: API가 허용하는 소량 샘플
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { STATUS_KEYS, statusOf } from '../app/status.js';
+import { gistOf } from '../app/summary.js';
+import { loadSummaries } from './summaries.mjs';
 
 const BASE = 'https://open.assembly.go.kr/portal/openapi/';
 const KEY = (process.env.ASSEMBLY_API_KEY || '').trim();
@@ -205,10 +207,34 @@ for (const b of bills) {
 }
 const row = b => FIELDS.map(f => b[f]);
 
+const org = JSON.parse(await readFile(new URL('org.json', OUT), 'utf8'));
+for (const c of committees) {
+  c.n = STATUS_KEYS.map(() => 0);
+  for (const b of bills) if ((b.cid && b.cid === c.id) || b.cname === c.name || (b.cname && b.cname === org.renamed?.[c.name])) c.n[STATUS_KEYS.indexOf(statusOf(b.result))]++;
+}
+
+// 법안 내용은 양이 많아 의안번호 앞 다섯 자리(100건)씩 나눠 두고 화면에서 필요한 만큼만 읽는다.
+const texts = await loadSummaries(bills, call, pool);
+const shards = { text: new Map(), gist: new Map() };
+for (const b of bills) {
+  b.gist = texts[b.no] ? gistOf(texts[b.no]) : '';
+  if (!texts[b.no]) continue;
+  const k = b.no.slice(0, 5);
+  for (const [kind, v] of [['text', texts[b.no]], ['gist', b.gist]]) {
+    if (!shards[kind].has(k)) shards[kind].set(k, {});
+    shards[kind].get(k)[b.no] = v;
+  }
+}
+for (const [kind, map] of Object.entries(shards)) {
+  await rm(new URL(`${kind}/`, OUT), { recursive: true, force: true });
+  await mkdir(new URL(`${kind}/`, OUT), { recursive: true });
+  for (const [k, v] of map) await save(`${kind}/${k}.json`, v);
+}
+
 await rm(new URL('members/', OUT), { recursive: true, force: true });
 await mkdir(new URL('members/', OUT), { recursive: true });
 // 약력은 의원 상세에서만 쓰므로 의원별 파일에 둔다.
-for (const m of members) await save(`members/${m.id}.json`, { bio: m.bio, bills: { fields: FIELDS, rows: reps.get(m.id).map(row) } });
+for (const m of members) await save(`members/${m.id}.json`, { bio: m.bio, bills: { fields: [...FIELDS, 'gist'], rows: reps.get(m.id).map(b => [...row(b), b.gist]) } });
 await save('members.json', members.map(({ bio, ...m }) => m));
 await save('committees.json', committees);
 await save('bills.json', { fields: FIELDS, rows: bills.map(row) });
@@ -217,12 +243,11 @@ await save('cosponsors.json', {
   members: members.map(m => m.id),
   bills: Object.fromEntries(bills.map(b => [b.no, b.co.map(id => index.get(id)).filter(i => i !== undefined)]).filter(([, v]) => v.length)),
 });
-await save('meta.json', { sample: !KEY, updatedAt: new Date().toISOString(), age: AGE, members: members.filter(m => !m.former).length, bills: bills.length });
+await save('meta.json', { sample: !KEY, updatedAt: new Date().toISOString(), age: AGE, texts: Object.values(texts).filter(Boolean).length, members: members.filter(m => !m.former).length, bills: bills.length });
 
 console.log(`\n저장 완료: 의원 ${members.length}명, 의안 ${bills.length}건, 위원회 ${committees.length}개${KEY ? '' : ' (샘플)'}`);
 if (KEY) {
   const ids = new Set(committees.map(c => c.id)), names = new Set(committees.map(c => c.name));
-  const org = JSON.parse(await readFile(new URL("org.json", OUT), "utf8"));
   for (const old of Object.values(org.renamed || {})) names.add(old);
   const gone = new Map();
   for (const b of bills) if (b.cname && !ids.has(b.cid) && !names.has(b.cname)) gone.set(b.cname, (gone.get(b.cname) || 0) + 1);
