@@ -62,7 +62,14 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
 .logo { width: 30px; height: 30px; padding: 5px; border-radius: 9px; background: var(--accent); color: var(--on-accent); stroke-width: 2.2; flex: none; }
 .back { width: 44px; height: 44px; margin-left: -14px; border: 0; background: none; display: grid; place-items: center; flex: none; }
 .back svg, .gear svg { width: 24px; height: 24px; }
-.gear { margin-left: auto; margin-right: -10px; width: 44px; height: 44px; display: grid; place-items: center; color: var(--dim); }
+.tools { display: flex; align-items: center; flex: none; margin-left: auto; margin-right: -10px; }
+.update { display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 44px; height: 44px; padding: 0 8px; border: 0; background: none; color: var(--dim); font-size: 14px; font-weight: 600; white-space: nowrap; }
+.update svg { width: 21px; height: 21px; }
+.updating .update { pointer-events: none; color: var(--accent); }
+.updating .update svg { animation: turn 1s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
+.toast { position: fixed; z-index: 20; left: 50%; bottom: calc(var(--nav) + 16px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: min(420px, calc(100vw - 32px)); margin: 0; padding: 13px 18px; border-radius: 14px; background: var(--ink); color: var(--bg); font-size: 14.5px; line-height: 1.45; word-break: keep-all; box-shadow: 0 6px 24px rgb(0 0 0 / .22); }
+.gear { width: 44px; height: 44px; display: grid; place-items: center; color: var(--dim); }
 .terms { font-size: 13px; color: var(--dim); }
 .title .st:not(.passed, .merged) { background: var(--bg); }
 .title { padding: 4px 4px 0; } .title h1 { font-size: 24px; margin-top: 10px; }

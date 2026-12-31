@@ -22,6 +22,7 @@ self.addEventListener('fetch', e => {
       if (res.ok) e.waitUntil(cache.put(e.request, res.clone()));
       return res;
     } catch (err) {
+      if (e.request.cache === 'reload') throw err; // 업데이트 버튼: 저장해 둔 것으로 대신하지 않는다
       const hit = await cache.match(e.request, { ignoreSearch: true })
         || (e.request.mode === 'navigate' && await cache.match('./'));
       if (hit) return hit;

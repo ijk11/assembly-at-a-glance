@@ -31,9 +31,12 @@ const party = p => `<span class="party"><i class="dot" style="--c:${color(p)}"><
 
 // ---------- 데이터 ----------
 const cache = new Map();
+// 업데이트를 누른 뒤 10분(서버가 정한 브라우저 보관 시간) 동안은 데이터도 서버에 새로 확인한다.
+const kept = (store, key, value) => { try { if (value === undefined) return globalThis[store].getItem(key); globalThis[store].setItem(key, value); } catch { return null; } }; // 저장이 막힌 브라우저에서도 앱은 열리게
+const fetchMode = Date.now() - Number(kept('localStorage', 'updatedAt')) < 600000 ? 'no-cache' : 'default';
 function load(name) {
   if (!cache.has(name)) {
-    const p = fetch(`data/${name}.json`).then(r => {
+    const p = fetch(`data/${name}.json`, { cache: fetchMode }).then(r => {
       if (!r.ok) throw new Error(`${name}: ${r.status}`);
       return r.json();
     });
@@ -128,7 +131,7 @@ const personLink = name => {
 
 // ---------- 조각 ----------
 const face = m => `<span class="face" aria-hidden="true">${esc(m.name[0])}${webUrl(m.photo || '') ? `<img src="${esc(m.photo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</span>`;
-const header = (title, back) => `<div class="top">${back ? `<button class="back" data-back="${back}" aria-label="뒤로"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>` : ''}${title ? `<h1 tabindex="-1">${routeName === '' ? '<svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17a9 9 0 0 1 18 0M8 17a4 4 0 0 1 8 0M2 21h20"/></svg>' : ''}<span>${esc(title)}</span></h1>` : ''}${routeName === '' ? '<a class="gear" href="#/settings" aria-label="설정"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></a>' : ''}</div>${focusBar()}`;
+const header = (title, back) => `<div class="top">${back ? `<button class="back" data-back="${back}" aria-label="뒤로"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>` : ''}${title ? `<h1 tabindex="-1">${routeName === '' ? '<svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17a9 9 0 0 1 18 0M8 17a4 4 0 0 1 8 0M2 21h20"/></svg>' : ''}<span>${esc(title)}</span></h1>` : ''}<span class="tools"><button class="update" data-update aria-label="업데이트" title="업데이트"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.500-5.800M20 3.500V8h-4.500"/></svg>${routeName === '' ? '업데이트' : ''}</button>${routeName === '' ? '<a class="gear" href="#/settings" aria-label="설정"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></a>' : ''}</span></div>${focusBar()}`;
 const loading = '<div class="skel" role="status" aria-label="불러오는 중"><i></i><i></i><i></i></div>';
 // 항상 보이는 정렬 버튼
 const segment = (label, options, value) => `<div class="sub segment" role="group" aria-label="${label}">${options.map(([k, t]) => `<button data-s="${k}" aria-pressed="${k === value}">${t}</button>`).join('')}</div>`;
@@ -777,7 +780,46 @@ async function render() {
   scrollTo(0, y);
 }
 
+function toast(text) {
+  document.querySelector('.toast')?.remove();
+  const el = Object.assign(document.createElement('p'), { className: 'toast', role: 'status' });
+  document.body.append(el);
+  el.textContent = text;
+  setTimeout(() => el.remove(), 5000);
+}
+// 화면 파일을 서버에서 새로 받고 다시 연다. 저장해 둔 것과 달라졌는지도 알려준다.
+let updating = false;
+async function update() {
+  if (updating) return;
+  updating = true;
+  document.body.classList.add('updating');
+  try {
+    if (!navigator.onLine) throw new Error('offline');
+    const files = performance.getEntriesByType('resource').map(r => new URL(r.name)).filter(u => u.origin === location.origin && /\.(js|css)$/.test(u.pathname) && !u.pathname.endsWith('/sw.js')).map(u => u.href);
+    const fresh = async url => {
+      const r = await fetch(url, { cache: 'reload', signal: AbortSignal.timeout(20000) });
+      if (!r.ok) throw new Error(`${url}: ${r.status}`);
+      return r;
+    };
+    const changes = await Promise.all([...new Set([new URL('./', location.href.split('#')[0]).href, ...files])].map(async url => {
+      const old = await globalThis.caches?.match(url).then(r => r?.text());
+      const now = await (await fresh(url)).text();
+      return old !== undefined && old !== now;
+    }));
+    const next = await (await fresh('data/meta.json')).json();
+    kept('localStorage', 'updatedAt', Date.now());
+    kept('sessionStorage', 'updated', changes.includes(true) || next.updatedAt !== meta.updatedAt ? 'new' : 'same');
+    location.reload();
+  } catch (e) {
+    console.warn('업데이트 실패', e);
+    updating = false;
+    document.body.classList.remove('updating');
+    toast('업데이트하지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주세요.');
+  }
+}
+
 document.addEventListener('click', e => {
+  if (e.target.closest('[data-update]')) { update(); return; }
   const link = e.target.closest('a[href^="#/"]');
   if (link) { if (link.getAttribute('href') !== location.hash) leave(); else scrollTo(0, 0); }
   if (e.target.closest('[data-unfocus]')) { saveInterests({ ...readInterests(), only: false }); forward = true; render(); return; }
@@ -789,5 +831,11 @@ document.addEventListener('error', e => { if (e.target.matches?.('.face img')) e
 addEventListener('hashchange', render);
 
 try { await boot(); await render(); } catch (e) { view.innerHTML = failed(e); }
+const result = kept('sessionStorage', 'updated');
+if (result && meta) {
+  const when = new Date(meta.updatedAt).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  toast(`${result === 'new' ? '새로 받아 왔습니다.' : '바뀐 것이 없습니다.'} 국회 자료는 ${when}에 받은 것입니다.`);
+  kept('sessionStorage', 'updated', '');
+}
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(console.error);
