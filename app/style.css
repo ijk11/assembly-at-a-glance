@@ -179,6 +179,22 @@ a.more { display: grid; place-items: center; }
 .add { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
 .add .search { margin: 0; flex: 1; min-width: 0; } .add .btn { height: 48px; flex: none; }
 
+/* 관심분야만 보기 */
+main:has(.face) > .focus-bar { margin-bottom: 14px; }
+.gear { margin-left: auto; margin-right: -10px; width: 44px; height: 44px; display: grid; place-items: center; }
+.gear svg { width: 24px; height: 24px; }
+.focus-bar { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 4px 6px 4px 14px; border-radius: 12px; background: var(--accent-soft); font-size: 14px; }
+.focus-bar a { flex: 1; min-width: 0; padding: 6px 0; } .focus-bar b { display: block; color: var(--accent); } .focus-bar span { color: var(--dim); }
+.focus-bar button { flex: none; min-height: 44px; padding: 0 12px; border: 0; border-radius: 9px; background: var(--bg); font-weight: 600; }
+.switch { display: flex; align-items: center; gap: 16px; width: 100%; margin-top: 14px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); text-align: left; }
+.switch > span { flex: 1; } .switch b { display: block; font-size: 17px; } .switch b + span { font-size: 14px; color: var(--dim); }
+.switch i { flex: none; width: 52px; height: 32px; padding: 4px; border-radius: 16px; background: var(--closed); transition: background .15s; }
+.switch i::before { content: ""; display: block; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.switch[aria-checked=true] { border-color: var(--accent); background: var(--accent-soft); }
+.switch[aria-checked=true] i { background: var(--accent); } .switch[aria-checked=true] i::before { transform: translateX(20px); }
+.switch:disabled { cursor: default; } .switch:disabled i { opacity: .45; }
+.hid { margin-top: 16px; text-align: center; }
+
 /* 법안 핵심 내용 */
 .key-point { padding: 16px; border-radius: 12px; background: var(--accent-soft); font-size: 17px; line-height: 1.65; font-weight: 500; }
 .full { margin: 12px 0 10px; border-bottom: 1px solid var(--line); padding-bottom: 12px; }

@@ -62,7 +62,41 @@ async function boot() {
   );
 }
 const current = () => members.filter(m => !m.former);
-const repCount = m => m.repTotal ?? m.n.reduce((a, b) => a + b, 0);
+const total = n => n.reduce((a, b) => a + b, 0);
+
+// '관심분야만 보기'가 켜져 있으면 모든 목록과 집계를 관심분야 의안만으로 다시 만든다.
+// focus: { key, picked, bills, rep: Map(의원 → 상태별 대표발의), co: Map(의원 → 공동발의), cmt: Map(위원회 → 상태별) }
+let focus = null;
+async function prepareFocus() {
+  const picked = readInterests();
+  if (!picked.only || !(picked.topics.length + picked.words.length)) { focus = null; return; }
+  const key = JSON.stringify(picked);
+  if (focus?.key === key) return;
+  const [all, cos] = await Promise.all([loadBills(), load('cosponsors')]);
+  const bills = all.filter(b => isMine(b, picked));
+  const zero = () => STATUS_KEYS.map(() => 0);
+  const rep = new Map(), co = new Map(), cmt = new Map(committees.map(c => [c.id, zero()]));
+  for (const b of bills) {
+    const s = STATUS_KEYS.indexOf(b.status);
+    for (const id of b.reps) { if (!rep.has(id)) rep.set(id, zero()); rep.get(id)[s]++; }
+    for (const i of cos.bills[b.no] || []) co.set(cos.members[i], (co.get(cos.members[i]) || 0) + 1);
+    for (const c of committees) if (inCommittee(b, c)) cmt.get(c.id)[s]++;
+  }
+  focus = { key, picked, bills, rep, co, cmt };
+}
+const inPool = bills => focus ? bills.filter(b => isMine(b, focus.picked)) : bills;
+const poolBills = async () => focus ? focus.bills : loadBills();
+const repCount = m => focus ? total(focus.rep.get(m.id) || []) : m.repTotal ?? total(m.n);
+const coCount = m => focus ? focus.co.get(m.id) || 0 : m.co;
+const cmtCount = c => focus ? focus.cmt.get(c.id) || [] : c.n || [];
+const pickedNames = v => [...v.topics.map(id => topicById.get(id).name), ...v.words];
+const FOCUS_PAGES = new Set(['', 'search', 'members', 'member', 'bills', 'committees', 'committee', 'process']);
+let routeName = '';
+const focusBar = () => {
+  if (!focus || !FOCUS_PAGES.has(routeName)) return '';
+  const names = pickedNames(focus.picked);
+  return `<div class="focus-bar"><a href="#/settings"><b>관심분야만 보는 중</b><span>${esc(names.slice(0, 2).join(', '))}${names.length > 2 ? ` 외 ${names.length - 2}개` : ''}</span></a><button data-unfocus>전체 보기</button></div>`;
+};
 const findCommittee = name => committees.find(c => c.name === name);
 // 이름이 바뀐 위원회는 옛 이름 때 처리된 의안도 함께 본다.
 const oldName = c => org.renamed?.[c.name];
@@ -80,11 +114,13 @@ const personLink = name => {
 
 // ---------- 조각 ----------
 const face = m => `<span class="face" aria-hidden="true">${esc(m.name[0])}${webUrl(m.photo || '') ? `<img src="${esc(m.photo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</span>`;
-const header = (title, back) => `<div class="top">${back ? `<button class="back" data-back="${back}" aria-label="뒤로"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>` : ''}${title ? `<h1 tabindex="-1">${esc(title)}</h1>` : ''}</div>`;
+const header = (title, back) => `<div class="top">${back ? `<button class="back" data-back="${back}" aria-label="뒤로"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>` : ''}${title ? `<h1 tabindex="-1">${esc(title)}</h1>` : ''}${routeName === '' ? '<a class="gear" href="#/settings" aria-label="설정"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg></a>' : ''}</div>${focusBar()}`;
 const sampleNotice = text => meta.sample ? `<p class="notice">${text}</p>` : '';
 const select = (key, label, options, value) => `<select data-f="${key}" aria-label="${label}" class="${value ? 'on' : ''}"><option value="">${label}</option>${options.map(o => { const [v, t] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}"${v === value ? ' selected' : ''}>${esc(t)}</option>`; }).join('')}</select>`;
 
-const memberRow = m => `<li><a href="#/member/${esc(m.id)}">${face(m)}<span class="grow"><strong>${esc(m.name)}</strong>${m.former ? ' <span class="small dim">전직</span>' : ''}<br><span class="small dim">${party(m.party)} · ${esc(m.district)}${m.terms ? ` · ${esc(m.terms)}` : ''}</span></span><span class="num">${num(repCount(m))}<small>대표발의</small></span></a></li>`;
+const memberRowOf = (count, label) => m => `<li><a href="#/member/${esc(m.id)}">${face(m)}<span class="grow"><strong>${esc(m.name)}</strong>${m.former ? ' <span class="small dim">전직</span>' : ''}<br><span class="small dim">${party(m.party)} · ${esc(m.district)}${m.terms ? ` · ${esc(m.terms)}` : ''}</span></span><span class="num">${num(count(m))}<small>${label}</small></span></a></li>`;
+const memberRow = memberRowOf(m => repCount(m), '대표발의');
+const memberRowCo = memberRowOf(m => coCount(m), '공동발의');
 
 function proposerOf(b) {
   const reps = b.reps.map(id => memberById.get(id)).filter(Boolean);
@@ -168,8 +204,7 @@ async function home() {
     <ul class="legend">${seats.map(([p, n]) => `<li><a href="#/members?party=${encodeURIComponent(p)}"><i class="dot" style="--c:${color(p)}"></i>${esc(p)}<b>${n}</b></a></li>`).join('')}</ul>
     <h2>국회 알기</h2>
     <ul class="cards three tight"><li><a class="card" href="#/process"><strong>입법과정</strong><span>법안이 법이 되기까지</span></a></li><li><a class="card" href="#/org"><strong>조직도</strong><span>의장단부터 실·국·과까지</span></a></li><li><a class="card" href="#/basics"><strong>기본개념</strong><span>역할, 표결 기준, 용어</span></a></li></ul>
-    <h2>최근 발의된 의안 <a href="#/bills">전체 보기</a></h2>
-    <div id="recent"><p class="loading">불러오는 중…</p></div>
+    ${focus ? '' : '<h2>최근 발의된 의안 <a href="#/bills">전체 보기</a></h2><div id="recent"><p class="loading">불러오는 중…</p></div>'}
     <footer>
       <p>자료: 열린국회정보 · ${day(new Date(meta.updatedAt).toLocaleDateString('sv-SE'))} 수집</p>
       <p>공개 자료로 만든 비공식 앱입니다. 국회가 운영하지 않습니다.</p>
@@ -181,28 +216,29 @@ async function home() {
   const mine = view.querySelector('#mine'), el = view.querySelector('#recent');
   const picked = readInterests();
   const has = picked.topics.length + picked.words.length;
-  mine.innerHTML = has ? `<h2>내 관심분야 <a href="#/interests">바꾸기</a></h2><p class="loading">불러오는 중…</p>`
-    : `<h2>관심분야</h2><p class="dim small">고르면 새로 나온 관련 법안을 여기에 모아 보여줍니다.</p><div class="picks">${TOPICS.slice(0, 8).map(t => `<button data-pick="${t.id}">${t.name}</button>`).join('')}<a href="#/interests">전체 ${TOPICS.length}개 보기</a></div>`;
-  mine.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { saveInterests({ topics: [b.dataset.pick], words: [] }); go('#/interests'); });
+  mine.innerHTML = has ? `<h2>내 관심분야 <a href="#/settings">바꾸기</a></h2><p class="loading">불러오는 중…</p>`
+    : `<h2>관심분야</h2><p class="dim small">고르면 새로 나온 관련 법안을 여기에 모아 보여줍니다.</p><div class="picks">${TOPICS.slice(0, 8).map(t => `<button data-pick="${t.id}">${t.name}</button>`).join('')}<a href="#/settings">전체 ${TOPICS.length}개 보기</a></div>`;
+  mine.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { saveInterests({ ...picked, topics: [b.dataset.pick] }); go('#/settings'); });
   const alive = guard();
   const bills = await loadBills();
   if (!alive()) return;
   if (has) {
     const hits = bills.filter(b => isMine(b, picked));
-    mine.innerHTML = `<h2>내 관심분야 <a href="#/interests">바꾸기</a></h2>
+    mine.innerHTML = `<h2>내 관심분야 <a href="#/settings">바꾸기</a></h2>
       <div class="picks">${[...picked.topics.map(id => [`topic=${id}`, topicById.get(id).name]), ...picked.words.map(w => [`q=${encodeURIComponent(w)}`, w])].map(([q, t]) => `<a href="#/bills?${q}">${esc(t)}</a>`).join('')}</div>
-      ${hits.length ? billCards(hits.slice(0, 3)) + `<a class="more" href="#/bills?topic=mine">관심분야 의안 ${num(hits.length)}건 모두 보기</a>` : '<p class="empty">아직 해당하는 의안이 없습니다.</p>'}`;
+      ${hits.length ? billCards(hits.slice(0, focus ? 6 : 3)) + `<a class="more" href="#/bills?topic=mine">관심분야 의안 ${num(hits.length)}건 모두 보기</a>` : '<p class="empty">아직 해당하는 의안이 없습니다.</p>'}`;
     watchGists(mine);
   }
-  el.innerHTML = billCards(bills.slice(0, 4));
-  watchGists(el);
+  if (el) { el.innerHTML = billCards(bills.slice(0, 4)); watchGists(el); }
 }
 
-// ---------- 관심분야 ----------
-async function interestsPage() {
+// ---------- 설정 ----------
+async function settingsPage() {
   const v = readInterests();
-  view.innerHTML = `${header('관심분야', '#/')}
-    <p class="dim">여러 개를 고를 수 있습니다. 고른 내용은 이 기기에만 저장됩니다.</p>
+  view.innerHTML = `${header('설정', '#/')}
+    <button class="switch" role="switch" id="only"><span><b>관심분야만 보기</b><span id="only-note"></span></span><i aria-hidden="true"></i></button>
+    <h2>관심분야</h2>
+    <p class="dim small">여러 개를 고를 수 있습니다. 고른 내용은 이 기기에만 저장됩니다.</p>
     <div class="topics">${TOPICS.map(t => `<button data-t="${t.id}" aria-pressed="${v.topics.includes(t.id)}"><b>${t.name}</b><span data-n="${t.id}"></span></button>`).join('')}</div>
     <h2>직접 넣는 낱말</h2>
     <p class="dim small">법안 이름에 이 낱말이 들어 있으면 함께 모읍니다. 예: 반려동물, 전세사기</p>
@@ -212,13 +248,18 @@ async function interestsPage() {
     <a class="btn primary" id="go" href="#/">홈에서 보기</a>
     <footer><p>분야는 법률 이름과 소관위원회를 보고 이 앱이 나눈 것입니다. 국회의 공식 분류가 아니며, 한 법안이 여러 분야에 들어갈 수 있습니다.</p></footer>`;
   let bills = [];
-  const words = view.querySelector('#words'), sum = view.querySelector('#sum');
+  const words = view.querySelector('#words'), sum = view.querySelector('#sum'), only = view.querySelector('#only');
   const draw = () => {
+    const any = v.topics.length + v.words.length > 0;
+    only.setAttribute('aria-checked', v.only && any);
+    only.disabled = !any;
+    view.querySelector('#only-note').textContent = any ? '켜면 다른 분야의 의안을 모두 가리고, 의원별 대표·공동발의 수와 순위, 위원회 통계도 관심분야 안에서만 셉니다.' : '아래에서 관심분야를 먼저 고르면 켤 수 있습니다.';
     words.innerHTML = v.words.map((w, i) => `<button data-del="${i}" aria-label="${esc(w)} 빼기">${esc(w)} ×</button>`).join('');
     words.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { v.words.splice(+b.dataset.del, 1); keep(); });
     sum.textContent = !v.topics.length && !v.words.length ? '아직 고른 분야가 없습니다.' : bills.length ? `관련 의안 ${num(bills.filter(b => isMine(b, v)).length)}건` : '';
   };
   const keep = () => { if (!saveInterests(v)) sum.textContent = '이 브라우저에서는 저장할 수 없습니다.'; else draw(); };
+  only.onclick = () => { v.only = !v.only; keep(); };
   view.querySelectorAll('[data-t]').forEach(b => b.onclick = () => {
     const id = b.dataset.t, on = !v.topics.includes(id);
     v.topics = on ? [...v.topics, id] : v.topics.filter(x => x !== id);
@@ -264,7 +305,7 @@ async function search(_, params) {
   view.innerHTML = `${header('검색', '#/')}<input class="search" type="search" data-f="q" value="${esc(state.q)}" placeholder="의원, 법안, 위원회, 부서 검색" aria-label="통합 검색"><div id="out"><p class="loading">불러오는 중…</p></div>`;
   const out = view.querySelector('#out');
   const alive = guard();
-  const bills = await loadBills();
+  const bills = await poolBills();
   if (!alive()) return;
   const units = orgUnits();
   const update = () => {
@@ -291,7 +332,7 @@ function membersPage(_, params) {
   const uniq = f => [...new Set(live.flatMap(f))].filter(Boolean).sort((a, b) => a.localeCompare(b, 'ko'));
   view.innerHTML = `${header('국회의원')}
     <input class="search" type="search" data-f="q" value="${esc(state.q)}" placeholder="이름, 초성, 지역구" aria-label="의원 검색">
-    <div class="filters">${select('party', '정당', seatTable().map(s => s[0]), state.party)}${select('cmt', '위원회', uniq(m => m.committees), state.cmt)}${select('area', '지역', uniq(region), state.area)}${select('sort', '이름순', [['rep', '대표발의 많은 순'], ['former', '전직 의원']], state.sort)}</div>
+    <div class="filters">${select('sort', '이름순', [['rep', '대표발의 많은 순'], ['co', '공동발의 많은 순'], ['former', '전직 의원']], state.sort)}${select('party', '정당', seatTable().map(s => s[0]), state.party)}${select('cmt', '위원회', uniq(m => m.committees), state.cmt)}${select('area', '지역', uniq(region), state.area)}</div>
     ${sampleNotice('샘플 데이터라 5명만 보입니다.')}<div id="out"></div>`;
   const out = view.querySelector('#out');
   const update = () => {
@@ -301,8 +342,11 @@ function membersPage(_, params) {
       && (!state.party || m.party === state.party)
       && (!state.cmt || m.committees.includes(state.cmt))
       && (!state.area || region(m) === state.area));
-    hits.sort((a, b) => (state.sort === 'rep' && repCount(b) - repCount(a)) || a.name.localeCompare(b.name, 'ko'));
-    drawList(out, hits, memberRow, '명');
+    hits.sort((a, b) => (state.sort === 'rep' && repCount(b) - repCount(a)) || (state.sort === 'co' && coCount(b) - coCount(a)) || a.name.localeCompare(b.name, 'ko'));
+    // 관심분야만 볼 때 관련 발의가 없는 의원은 가리되, 이름으로 찾으면 보여준다.
+    const seen = focus && !q ? hits.filter(m => repCount(m) + coCount(m)) : hits;
+    drawList(out, seen, state.sort === 'co' ? memberRowCo : memberRow, '명');
+    if (seen.length < hits.length) out.insertAdjacentHTML('beforeend', `<p class="small dim hid">관심분야 발의가 없는 의원 ${num(hits.length - seen.length)}명은 가렸습니다.</p>`);
   };
   bindFilters(state, update);
   update();
@@ -365,9 +409,9 @@ async function memberPage(id, params) {
     ${m.former ? '' : `<div class="actions">${m.tel ? `<a href="tel:${esc(m.tel.split(/[ (,]/)[0])}">의원실 전화</a>` : ''}${m.email ? `<a href="mailto:${esc(m.email)}">이메일</a>` : ''}${home ? `<a href="${esc(home)}" target="_blank" rel="noopener noreferrer">홈페이지</a>` : ''}</div>`}
     <div class="seg"></div><div id="panel"></div>`;
   const state = panelState(params, 'rep');
-  await tabs([['rep', `대표발의 ${num(repCount(m))}`], ['co', `공동발의 ${meta.sample ? '' : num(m.co)}`], ['bio', '약력']], state, async (tab, panel, sync, alive) => {
+  await tabs([['rep', `대표발의 ${num(repCount(m))}`], ['co', `공동발의 ${meta.sample ? '' : num(coCount(m))}`], ['bio', '약력']], state, async (tab, panel, sync, alive) => {
     if (tab === 'co') {
-      const [bills, co] = await Promise.all([loadBills(), load('cosponsors')]);
+      const [bills, co] = await Promise.all([poolBills(), load('cosponsors')]);
       if (!alive()) return;
       const i = co.members.indexOf(id);
       return billPanel(panel, bills.filter(b => co.bills[b.no]?.includes(i)), state, sync);
@@ -375,7 +419,7 @@ async function memberPage(id, params) {
     const own = await load(`members/${id}`);
     if (!alive()) return;
     if (tab === 'bio') { panel.innerHTML = own.bio ? `<p class="bio">${esc(own.bio)}</p>` : '<p class="empty">등록된 약력이 없습니다.</p>'; return; }
-    billPanel(panel, decode(own.bills), state, sync);
+    billPanel(panel, inPool(decode(own.bills)), state, sync);
     if (meta.sample && m.repTotal) panel.insertAdjacentHTML('afterbegin', `<p class="notice">전체 ${num(m.repTotal)}건 중 최근 ${own.bills.rows.length}건만 담긴 샘플입니다.</p>`);
   });
 }
@@ -386,17 +430,17 @@ async function billsPage(_, params) {
   const state = Object.fromEntries(['q', 'topic', 'st', 'kind', 'by', 'cmt'].map(k => [k, params.get(k) || '']));
   view.innerHTML = `${header('법안·의안')}<p class="loading">의안 목록을 불러오는 중…</p>`;
   const alive = guard();
-  const bills = await loadBills();
+  const bills = await poolBills();
   if (!alive()) return;
   const uniq = k => [...new Set(bills.map(b => b[k]))].filter(Boolean).sort((a, b) => a.localeCompare(b, 'ko'));
   view.innerHTML = `${header('법안·의안')}
     <input class="search" type="search" data-f="q" value="${esc(state.q)}" placeholder="법안 이름, 대표발의자, 의안번호" aria-label="의안 검색">
-    <div class="filters">${select('topic', '분야', [['mine', '내 관심분야'], ...TOPICS.map(t => [t.id, t.name])], state.topic)}${select('st', '처리 상태', STATUS_KEYS.map(k => [k, STATUS[k].label]), state.st)}${select('cmt', '소관위원회', uniq('cname'), state.cmt)}${select('kind', '의안 종류', uniq('kind'), state.kind)}${select('by', '제안자', uniq('by'), state.by)}</div>
+    <div class="filters">${select('topic', '분야', focus ? TOPICS.filter(t => focus.picked.topics.includes(t.id) || t.id === state.topic).map(t => [t.id, t.name]) : [['mine', '내 관심분야'], ...TOPICS.map(t => [t.id, t.name])], state.topic)}${select('st', '처리 상태', STATUS_KEYS.map(k => [k, STATUS[k].label]), state.st)}${select('cmt', '소관위원회', uniq('cname'), state.cmt)}${select('kind', '의안 종류', uniq('kind'), state.kind)}${select('by', '제안자', uniq('by'), state.by)}</div>
     ${sampleNotice('샘플 데이터라 일부 법안만 보입니다.')}<div id="out"></div>`;
   const update = () => {
     const q = squash(state.q);
     const mine = readInterests();
-    if (state.topic === 'mine' && !mine.topics.length && !mine.words.length) { view.querySelector('#out').innerHTML = '<p class="empty">아직 고른 관심분야가 없습니다.</p><a class="more" href="#/interests">관심분야 고르기</a>'; return; }
+    if (state.topic === 'mine' && !mine.topics.length && !mine.words.length) { view.querySelector('#out').innerHTML = '<p class="empty">아직 고른 관심분야가 없습니다.</p><a class="more" href="#/settings">관심분야 고르기</a>'; return; }
     drawList(view.querySelector('#out'), bills.filter(b => (!state.topic || (state.topic === 'mine' ? isMine(b, mine) : topicsOf(b).includes(state.topic))) && (!state.st || b.status === state.st) && (!state.cmt || b.cname === state.cmt)
       && (!state.kind || b.kind === state.kind) && (!state.by || b.by === state.by) && (!q || billHit(b, q))), billRow, '건');
   };
@@ -446,17 +490,19 @@ async function billText(b, el, alive) {
 
 // ---------- 위원회 ----------
 const committeeCard = c => {
-  const total = (c.n || []).reduce((a, b) => a + b, 0), scope = org.scope[c.name];
+  const n = cmtCount(c), sum = total(n), scope = org.scope[c.name];
   const [, chair, p] = c.chair?.match(/^(.*?)\s*\((.*)\)$/) || [, c.chair, ''];
   return `<li><a class="card cmt" href="#/committee/${encodeURIComponent(c.id)}"><strong>${esc(c.name.replace(/위원회$/, '')).replace(/(통신|식품|통상자원|에너지)(?=.)/g, '$1<wbr>')}<wbr>위원회</strong>${scope ? `<span class="scope">${esc(scope)}</span>` : ''}
-    <span class="foot">${total ? `<span class="bar" aria-hidden="true">${STATUS_KEYS.map((k, i) => c.n[i] ? `<i style="flex:${c.n[i]};background:var(--${k})"></i>` : '').join('')}</span><span><span class="nowrap">의안 <b>${num(total)}</b></span> <span class="nowrap">계류 ${num(c.n[0])}</span></span>` : ''}
+    <span class="foot">${sum ? `<span class="bar" aria-hidden="true">${STATUS_KEYS.map((k, i) => n[i] ? `<i style="flex:${n[i]};background:var(--${k})"></i>` : '').join('')}</span><span><span class="nowrap">의안 <b>${num(sum)}</b></span> <span class="nowrap">계류 ${num(n[0])}</span></span>` : ''}
     ${chair ? `<span>위원장 ${p ? `<i class="dot" style="--c:${color(p)}"></i>` : ''}${esc(chair)}</span>` : ''}${c.count ? `<span>위원 ${num(c.count)}명</span>` : ''}</span></a></li>`;
 };
 function committeesPage() {
-  const types = [...new Set(committees.map(c => c.type))];
+  const live = focus ? committees.filter(c => total(cmtCount(c))) : committees;
+  const types = [...new Set(live.map(c => c.type))];
   view.innerHTML = `${header('위원회')}${sampleNotice('샘플 데이터라 위원장·간사는 일부 위원회만 보입니다.')}
-    ${types.map(t => { const v = committees.filter(c => c.type === t); return `<h2>${esc(t)} ${v.length}</h2><ul class="cards two">${v.map(committeeCard).join('')}</ul>`; }).join('')}
-    <footer><p>막대는 제22대 소관 의안의 처리 상태입니다. ${STATUS_KEYS.map(k => `<span class="nowrap"><i class="dot sq" style="--c:var(--${k})"></i> ${STATUS[k].label}</span>`).join(' ')}</p><p>소관: 국회법 제37조, 제45조</p></footer>`;
+    ${types.map(t => { const v = live.filter(c => c.type === t); return `<h2>${esc(t)} ${v.length}</h2><ul class="cards two">${v.map(committeeCard).join('')}</ul>`; }).join('')}
+    ${live.length < committees.length ? `<p class="small dim hid">관심분야 의안이 없는 위원회 ${committees.length - live.length}개는 가렸습니다.</p>` : ''}
+    <footer><p>막대는 제22대 소관 의안${focus ? ' 중 관심분야 의안' : ''}의 처리 상태입니다. ${STATUS_KEYS.map(k => `<span class="nowrap"><i class="dot sq" style="--c:var(--${k})"></i> ${STATUS[k].label}</span>`).join(' ')}</p><p>소관: 국회법 제37조, 제45조</p></footer>`;
 }
 async function committeePage(id, params) {
   const c = committees.find(x => x.id === id);
@@ -468,7 +514,7 @@ async function committeePage(id, params) {
   const state = panelState(params, 'people');
   await tabs([['people', '위원 명단'], ['bills', '소관 의안']], state, async (tab, panel, sync, alive) => {
     if (tab === 'bills') {
-      const bills = await loadBills();
+      const bills = await poolBills();
       if (alive()) billPanel(panel, bills.filter(b => inCommittee(b, c)), state, sync);
       return;
     }
@@ -553,10 +599,10 @@ function orgPage(_, params) {
 async function processPage() {
   view.innerHTML = `${header('국회 알기')}${learnNav('process')}<p class="loading">불러오는 중…</p>`;
   const alive = guard();
-  const laws = (await loadBills()).filter(b => b.kind === '법률안');
+  const laws = (await poolBills()).filter(b => b.kind === '법률안');
   if (!alive()) return;
-  const counts = countStatus(laws), total = laws.length;
-  const stats = `<p>지금까지 나온 법률안 <b>${num(total)}건</b> 가운데 ${num(counts[0])}건이 심사를 기다리거나 심사받는 중입니다.</p>${statusKey(counts, '')}`;
+  const counts = countStatus(laws);
+  const stats = `<p>지금까지 나온 ${focus ? '관심분야 ' : ''}법률안 <b>${num(laws.length)}건</b> 가운데 ${num(counts[0])}건이 심사를 기다리거나 심사받는 중입니다.</p>${statusKey(counts, '')}`;
   const sample = laws.find(b => b.status === 'passed' && b.reps.length && b.referred && b.reviewed && b.done);
   view.innerHTML = `${header('국회 알기')}${learnNav('process')}${processHtml({ stats, example: sample && billRow(sample) })}`;
   view.querySelectorAll('[data-st]').forEach(x => { x.removeAttribute('aria-pressed'); x.onclick = () => go(`#/bills?st=${x.dataset.st}&kind=${encodeURIComponent('법률안')}`); });
@@ -580,7 +626,7 @@ const routes = {
   bills: [billsPage, 'bills'], bill: [billPage, 'bills'],
   committees: [committeesPage, 'committees'], committee: [committeePage, 'committees'],
   org: [orgPage, 'org'], process: [processPage, 'org'], basics: [basicsPage, 'org'],
-  interests: [interestsPage, 'home'],
+  settings: [settingsPage, 'home'], interests: [settingsPage, 'home'],
 };
 
 let turn = 0, forward = false, depth = 0; // depth: 앱 안에서 뒤로 갈 수 있는 화면 수
@@ -600,10 +646,16 @@ async function render() {
   const [name, id] = path.split('/');
   const [page, tab] = routes[name] || routes[''];
   document.querySelectorAll('#tabs a').forEach(a => a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  routeName = routes[name] ? name : '';
   const y = isForward ? 0 : scrolls.get(location.hash) || 0;
   if (isForward) shown.delete(location.hash);
   scrollTo(0, 0);
-  try { await page(decodeURIComponent(id || ''), new URLSearchParams(qs)); }
+  try {
+    const slow = readInterests().only && !focus && setTimeout(() => { if (t === turn) view.innerHTML = '<p class="loading">관심분야로 다시 세는 중…</p>'; }, 150);
+    try { await prepareFocus(); } finally { clearTimeout(slow); }
+    if (t !== turn) return;
+    await page(decodeURIComponent(id || ''), new URLSearchParams(qs));
+  }
   catch (e) { if (t === turn) view.innerHTML = failed(e); }
   if (t !== turn) return;
   const h1 = view.querySelector('h1');
@@ -616,6 +668,7 @@ async function render() {
 document.addEventListener('click', e => {
   const link = e.target.closest('a[href^="#/"]');
   if (link) { if (link.getAttribute('href') !== location.hash) leave(); else scrollTo(0, 0); }
+  if (e.target.closest('[data-unfocus]')) { saveInterests({ ...readInterests(), only: false }); forward = true; render(); return; }
   const back = e.target.closest('[data-back]');
   if (back) { if (depth > 0) history.back(); else go(back.dataset.back); }
 });
