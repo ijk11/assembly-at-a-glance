@@ -1,6 +1,7 @@
 // 열린국회정보 Open API → app/data/*.json
 //   인증키 있음: 전체 데이터   /   인증키 없음: API가 허용하는 소량 샘플
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { decodeEntities } from './entities.mjs';
 import { STATUS_KEYS, statusOf } from '../app/status.js';
 import { gistOf } from '../app/summary.js';
 import { loadSummaries } from './summaries.mjs';
@@ -13,7 +14,7 @@ const CACHE = new URL('../.cache/', import.meta.url);
 const PAGE = 1000;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const clean = v => (v == null ? '' : String(v).trim());
+const clean = v => (v == null ? '' : decodeEntities(String(v)).trim());
 const list = v => [...new Set(clean(v).split(',').map(s => s.trim()).filter(Boolean))];
 
 async function call(service, params) {
@@ -66,8 +67,6 @@ const toMember = (r, former = false) => ({
   terms: clean(r.REELE_GBN_NM || r.RLCT_DIV_NM),
   committees: former ? [] : list(r.CMITS || r.CMIT_NM),
   room: clean(r.ASSEM_ADDR || r.OFFM_RNUM_NO),
-  tel: clean(r.TEL_NO || r.NAAS_TEL_NO),
-  email: clean(r.E_MAIL || r.NAAS_EMAIL_ADDR),
   home: clean(r.HOMEPAGE || r.NAAS_HP_URL),
   bio: clean(r.MEM_TITLE || r.BRF_HST),
   photo: '',

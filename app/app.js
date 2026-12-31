@@ -429,7 +429,8 @@ function membersPage(_, params) {
       && (!state.cmt || m.committees.includes(state.cmt))
       && (!state.area || region(m) === state.area));
     // 관심분야만 볼 때 관심 상임위 밖이거나 관련 발의가 없는 의원은 가리되, 이름으로 찾으면 보여준다.
-    const seen = focus ? hits.filter(m => (q && nameHit(m.name, q)) || ((!focus.ids || focus.ids.has(m.id)) && repCount(m) + coCount(m))) : hits;
+    // 위원회를 골랐으면 위원 수가 맞도록 관련 발의가 없는 위원도 0건으로 보여준다.
+    const seen = focus ? hits.filter(m => (q && nameHit(m.name, q)) || (focus.ids ? focus.ids.has(m.id) : state.cmt || repCount(m) + coCount(m))) : hits;
     const r = state.sort === 'name' ? { list: seen.sort(byName), row: memberRow } : ranked(seen, state.sort);
     drawList(out, r.list, r.row, '명', { top: sortNote(state.sort), end: seen.length < hits.length ? `<p class="small dim hid">관심분야 설정에 따라 의원 ${num(hits.length - seen.length)}명은 가렸습니다.</p>` : '' });
   };
@@ -501,7 +502,7 @@ async function memberPage(id, params) {
     <section class="panel"><div class="who">${face(m)}<div><h1 tabindex="-1">${esc(m.name)} <span class="small dim" style="font-weight:400">${esc(m.hanja)}</span></h1>
       <p>${party(m.party)}</p><p class="dim">${esc(m.district)}${m.terms ? ` · ${esc(m.terms)}` : ''}${m.former ? ' · 전직' : ''}</p>${m.room ? `<p class="dim small">${esc(m.room)}</p>` : ''}</div></div>
     ${m.committees.length ? `<div class="chips">${m.committees.map(n => { const c = findCommittee(n); return `<a href="${c ? `#/committee/${encodeURIComponent(c.id)}` : `#/members?cmt=${encodeURIComponent(n)}`}">${esc(n)}</a>`; }).join('')}</div>` : ''}
-    ${m.former ? '' : `<div class="actions">${m.tel ? `<a href="tel:${esc(m.tel.split(/[ (,]/)[0])}">전화</a>` : ''}${m.email ? `<a href="mailto:${esc(m.email)}">이메일</a>` : ''}${home ? `<a href="${esc(home)}" target="_blank" rel="noopener noreferrer">홈페이지</a>` : ''}</div>`}</section>
+    ${m.former || !home ? '' : `<div class="actions"><a href="${esc(home)}" target="_blank" rel="noopener noreferrer">홈페이지</a></div>`}</section>
     ${m.former || meta.sample ? '' : `<ul class="tiles">${place('rep')}${place('done')}${place('co')}</ul><p class="small dim rank-note">의원 ${num(group.length)}명 중 순위입니다. 반영법안은 대표발의한 의안 가운데 가결됐거나 대안에 반영된 것입니다.</p>`}
     <div class="seg"></div><div id="panel"></div>`;
   const state = panelState(params, 'rep');
