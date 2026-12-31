@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "data": "node --env-file-if-exists=.env scripts/fetch-data.mjs",
+    "index": "node scripts/build-index.mjs",
     "start": "node scripts/serve.mjs"
   },
   "engines": { "node": ">=22.9" }

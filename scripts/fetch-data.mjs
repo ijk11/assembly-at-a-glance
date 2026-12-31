@@ -244,6 +244,7 @@ await save('cosponsors.json', {
   bills: Object.fromEntries(bills.map(b => [b.no, b.co.map(id => index.get(id)).filter(i => i !== undefined)]).filter(([, v]) => v.length)),
 });
 await save('meta.json', { sample: !KEY, updatedAt: new Date().toISOString(), age: AGE, texts: Object.values(texts).filter(Boolean).length, members: members.filter(m => !m.former).length, bills: bills.length });
+await import('./build-index.mjs');
 
 console.log(`\n저장 완료: 의원 ${members.length}명, 의안 ${bills.length}건, 위원회 ${committees.length}개${KEY ? '' : ' (샘플)'}`);
 if (KEY) {

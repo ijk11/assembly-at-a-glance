@@ -33,6 +33,7 @@ http://localhost:4173 에서 열립니다. 휴대폰 설치와 오프라인 사�
 - `app/learn.js` 입법과정·기본개념 도식. 헌법과 국회법(법률 제21883호, 2026-10-02 시행)을 보고 정리했으므로 법이 바뀌면 손으로 고칩니다.
 - `data/text/`, `data/gist/` 법안별 제안이유 원문과 발췌. 의안번호 앞 다섯 자리로 나뉘어 있습니다.
 - `scripts/fetch-data.mjs` 열린국회정보 API 수집
+- `app/search.js`, `scripts/build-index.mjs` 법안 내용 검색. 본문을 세 글자씩 자른 색인을 1,024조각으로 나눠, 검색어에 걸리는 조각만 읽습니다. 색인(`app/data/index`)은 저장소에 없으므로 처음 받으면 `npm run index`로 만듭니다.
 - `scripts/summaries.mjs` 법안별 제안이유 수집. 이미 받은 것은 다시 요청하지 않습니다.
 - `scripts/serve.mjs` 개발용 서버
 
