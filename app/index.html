@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>국회 한눈에</title>
+<meta name="description" content="국회의원별 대표발의 법안, 위원회, 국회 조직을 한눈에">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101816" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="view" aria-live="off"><p class="loading">불러오는 중…</p></main>
+<nav id="tabs" aria-label="주 메뉴">
+  <a href="#/" data-tab="home"><svg viewBox="0 0 24 24"><path d="M3 18a9 9 0 0 1 18 0M8 18a4 4 0 0 1 8 0M2 21h20"/></svg>홈</a>
+  <a href="#/members" data-tab="members"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.500 8 6.500"/></svg>의원</a>
+  <a href="#/bills" data-tab="bills"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h7"/></svg>법안</a>
+  <a href="#/committees" data-tab="committees"><svg viewBox="0 0 24 24"><rect x="7" y="9" width="10" height="6" rx="1"/><path d="M8 5h2M14 5h2M8 19h2M14 19h2M3 11v2M21 11v2"/></svg>위원회</a>
+  <a href="#/org" data-tab="org"><svg viewBox="0 0 24 24"><path d="M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4"/></svg>조직</a>
+</nav>
+<noscript>이 앱은 JavaScript가 필요합니다.</noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>

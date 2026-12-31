@@ -1,0 +1,11 @@
+{
+  "name": "assembly-at-a-glance",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "data": "node --env-file-if-exists=.env scripts/fetch-data.mjs",
+    "start": "node scripts/serve.mjs"
+  },
+  "engines": { "node": ">=22.9" }
+}
